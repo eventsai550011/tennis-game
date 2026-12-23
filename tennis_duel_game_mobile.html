@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>網球對決</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#102923;color:#fff;font-family:system-ui,-apple-system,sans-serif;display:flex;justify-content:center}
+main{width:min(100%,700px);padding:14px}h1{font-size:26px;margin:0 0 10px}
+.score{display:grid;grid-template-columns:1fr auto 1fr;background:#183c32;border-radius:15px;padding:10px;text-align:center;margin-bottom:7px}
+.score small{color:#b8d1c5}.num{font-size:28px;font-weight:900}#status{text-align:center;color:#d8f36a;min-height:24px;font-weight:700}
+.wrap{position:relative;overflow:hidden;border-radius:16px;border:2px solid #ffffff55;background:#17634c}
+canvas{display:block;width:100%;height:auto;touch-action:manipulation}
+.overlay{position:absolute;inset:0;background:#071d19bb;display:flex;align-items:center;justify-content:center;padding:18px;z-index:2}
+.panel{background:#15382f;border:1px solid #ffffff44;border-radius:18px;padding:22px;text-align:center;max-width:330px}
+.panel p{color:#c7d8d0;line-height:1.6;font-size:14px}
+button{border:0;border-radius:12px;padding:14px 16px;font-weight:800;font-size:16px;cursor:pointer;touch-action: manipulation}
+.primary,.touch{background:#d8f36a;color:#17271f}.primary{min-width:180px}
+.help{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:9px}
+.help div{background:#183c32;padding:9px 3px;border-radius:10px;text-align:center;font-size:12px}
+.touchrow{display:flex;gap:8px;margin-top:9px}.touch{flex:1;min-height:54px;user-select:none;-webkit-user-select:none}
+.foot{text-align:center;color:#9db7aa;font-size:11px;margin:10px}
+@media(min-width:560px){.touchrow{max-width:420px;margin:10px auto}.help{max-width:500px;margin:10px auto}}
+</style>
+</head>
+<body><main>
+<h1>🎾 網球對決</h1>
+<div class="score"><div><small>YOU</small><div class="num" id="ys">0</div></div><div style="align-self:center;color:#c4d8ce;font-size:12px">先拿 5 分獲勝</div><div><small>CPU</small><div class="num" id="cs">0</div></div></div>
+<div id="status">準備好了嗎？</div>
+<div class="wrap"><canvas id="court" width="600" height="760"></canvas>
+<div class="overlay" id="overlay"><div class="panel"><h2 id="title">準備開打！</h2><p id="desc">按下開始後，先點「擊球」發球。球飛過來時，移動到球附近再擊球。</p><button type="button" class="primary" id="start">開始比賽</button></div></div>
+</div>
+<div class="touchrow"><button type="button" class="touch" id="left">◀ 左移</button><button type="button" class="touch" id="hit">🎾 擊球／發球</button><button type="button" class="touch" id="right">右移 ▶</button></div>
+<div class="help"><div>◀ ▶<br>左右移動</div><div>擊球鍵<br>發球／揮拍</div><div>靠近球<br>比較容易打中</div><div>先拿 5 分<br>贏得比賽</div></div>
+<div class="foot">手機請使用下方按鈕；電腦可用方向鍵及空白鍵。</div>
+</main>
+<script>
+(function(){
+'use strict';
+var canvas=document.getElementById('court'),ctx=canvas.getContext('2d');
+var W=600,H=760,NET=380,L=75,R=525,live=false,keys={left:false,right:false},you=0,cpu=0,last=0,flash=0,message='';
+var player,opponent,ball,raf=0;
+function resetRally(){
+ player={x:300,y:645,cool:0,swing:0};
+ opponent={x:300,y:115,cool:0};
+ ball={x:300,y:605,vx:0,vy:0,z:0,vz:0,active:false,last:'you',bounces:0};
+}
+function updateScore(){
+ document.getElementById('ys').textContent=you;
+ document.getElementById('cs').textContent=cpu;
+}
+function startGame(){
+ if(live)return;
+ you=0;cpu=0;updateScore();resetRally();live=true;
+ document.getElementById('overlay').style.display='none';
+ document.getElementById('status').textContent='按擊球發球！';
+ last=0;draw();raf=requestAnimationFrame(loop);
+}
+function finishPoint(winner){
+ if(!live)return;
+ if(winner==='you'){you++;message='漂亮！你得分！';}else{cpu++;message='對手得分';}
+ updateScore();flash=70;
+ if(you>=5||cpu>=5){
+  live=false;cancelAnimationFrame(raf);
+  document.getElementById('title').textContent=you>cpu?'🏆 你贏了！':'再接再厲！';
+  document.getElementById('desc').textContent=you>cpu?'精彩的比賽！再挑戰一次吧。':'差一點點，再試一次吧！';
+  document.getElementById('start').textContent='再玩一場';
+  document.getElementById('overlay').style.display='flex';
+  document.getElementById('status').textContent='比賽結束';draw();return;
+ }
+ document.getElementById('status').textContent=message;resetRally();
+}
+function serve(){
+ if(!live||ball.active)return;
+ ball.active=true;ball.x=player.x;ball.y=player.y-40;
+ ball.vx=(Math.random()-.5)*3;ball.vy=-8.4;ball.vz=5;ball.last='you';
+ document.getElementById('status').textContent='球已發出！移動並抓準時機擊球。';
+}
+function hit(){
+ if(!live)return;
+ if(!ball.active){serve();return;}
+ if(player.cool>0)return;
+ player.cool=20;player.swing=12;
+ if(ball.last==='cpu'&&ball.y>NET&&Math.hypot(ball.x-player.x,ball.y-player.y)<115){
+  ball.vx=(ball.x-player.x)*.055+(player.x-300)*.008;
+  ball.vy=-8.5;ball.vz=5.2;ball.last='you';ball.bounces=0;
+  document.getElementById('status').textContent='擊球成功！';
+ }else{
+  document.getElementById('status').textContent='再靠近球一點擊球！';
+ }
+}
+function step(dt){
+ var speed=4.8*dt;
+ if(keys.left)player.x-=speed;if(keys.right)player.x+=speed;
+ player.x=Math.max(145,Math.min(455,player.x));
+ player.cool=Math.max(0,player.cool-dt);player.swing=Math.max(0,player.swing-dt);
+ opponent.cool=Math.max(0,opponent.cool-dt);
+ if(ball.active){
+  var target=Math.max(165,Math.min(435,ball.x+ball.vx*7));
+  opponent.x+=(target-opponent.x)*Math.min(.06*dt,.2);
+  if(ball.last==='you'&&ball.y<NET-10&&Math.hypot(ball.x-opponent.x,ball.y-opponent.y)<76&&opponent.cool<=0){
+   opponent.cool=27;ball.vx=(ball.x-opponent.x)*.05+(Math.random()-.5)*2;
+   ball.vy=8.2;ball.vz=5;ball.last='cpu';ball.bounces=0;
+  }
+  ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;ball.z+=ball.vz*dt;ball.vz-=.18*dt;
+  if(ball.z<0){ball.z=0;ball.vz*=-.55;ball.bounces++;}
+  if(ball.bounces>1&&ball.z<1){finishPoint(ball.y>NET?'cpu':'you');return;}
+  if(ball.y<45||ball.y>715||ball.x<55||ball.x>545){finishPoint(ball.last==='you'?'cpu':'you');return;}
+  if(Math.abs(ball.y-NET)<7&&ball.z<18){ball.vy*=-.8;ball.y+=ball.vy>0?9:-9;}
+  if(ball.x<135||ball.x>465){finishPoint(ball.last==='you'?'cpu':'you');return;}
+ }
+}
+function person(x,y,shirt,skin,swing,flip){
+ ctx.save();ctx.translate(x,y);ctx.fillStyle='#06271e66';ctx.beginPath();ctx.ellipse(0,8,24,8,0,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#182c27';ctx.lineWidth=8;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-7,0);ctx.lineTo(-12,17);ctx.moveTo(7,0);ctx.lineTo(12,17);ctx.stroke();
+ ctx.fillStyle=shirt;ctx.beginPath();ctx.roundRect(-15,-29,30,36,9);ctx.fill();ctx.fillStyle=skin;ctx.beginPath();ctx.arc(0,-39,11,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=flip?'#382b29':'#24372e';ctx.beginPath();ctx.arc(0,-43,11,Math.PI,Math.PI*2);ctx.fill();
+ ctx.strokeStyle=skin;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(11,-23);ctx.lineTo(26,-31);ctx.stroke();
+ ctx.save();ctx.translate(31,-31);ctx.rotate(swing>0?-.9:-.25);ctx.strokeStyle='#f0f0df';ctx.lineWidth=4;ctx.beginPath();ctx.ellipse(0,-12,7,12,0,0,Math.PI*2);ctx.stroke();ctx.restore();ctx.restore();
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#14543f';ctx.fillRect(0,0,W,H);ctx.fillStyle='#1d704f';ctx.fillRect(30,28,540,704);
+ ctx.strokeStyle='#f4f4e8';ctx.lineWidth=4;ctx.strokeRect(L,45,R-L,670);ctx.lineWidth=2.5;ctx.beginPath();
+ ctx.moveTo(145,45);ctx.lineTo(145,715);ctx.moveTo(455,45);ctx.lineTo(455,715);ctx.moveTo(L,NET);ctx.lineTo(R,NET);
+ ctx.moveTo(145,220);ctx.lineTo(455,220);ctx.moveTo(145,540);ctx.lineTo(455,540);ctx.moveTo(300,45);ctx.lineTo(300,220);ctx.moveTo(300,540);ctx.lineTo(300,715);ctx.stroke();
+ ctx.fillStyle='#103d30';ctx.fillRect(L,NET-5,R-L,10);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(L,NET-5);ctx.lineTo(R,NET-5);ctx.stroke();
+ person(opponent.x,opponent.y,'#e85d4e','#ffd0a8',opponent.cool>0,true);person(player.x,player.y,'#d8f36a','#e9b994',player.swing,false);
+ ctx.fillStyle='#08271e66';ctx.beginPath();ctx.ellipse(ball.x,ball.y+6,8+ball.z*.04,4,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#e8f36c';ctx.beginPath();ctx.arc(ball.x,ball.y-ball.z,6+ball.z*.012,0,Math.PI*2);ctx.fill();
+ if(flash>0){ctx.fillStyle='#fff';ctx.font='bold 25px system-ui';ctx.textAlign='center';ctx.fillText(message,300,400);flash--;}
+}
+function loop(t){
+ if(!live)return;var dt=last?Math.min(2,(t-last)/16.67||1):1;last=t;
+ step(dt);draw();if(live)raf=requestAnimationFrame(loop);
+}
+function bindHold(id,key){
+ var el=document.getElementById(id);
+ function on(){keys[key]=true;}function off(){keys[key]=false;}
+ el.addEventListener('touchstart',function(e){e.preventDefault();on();},{passive:false});
+ el.addEventListener('touchend',function(e){e.preventDefault();off();},{passive:false});
+ el.addEventListener('touchcancel',off);el.addEventListener('pointerdown',on);
+ el.addEventListener('pointerup',off);el.addEventListener('pointerleave',off);
+}
+document.getElementById('start').addEventListener('click',startGame);
+document.getElementById('start').addEventListener('touchend',function(e){e.preventDefault();startGame();},{passive:false});
+document.getElementById('hit').addEventListener('click',hit);
+document.getElementById('hit').addEventListener('touchend',function(e){e.preventDefault();hit();},{passive:false});
+bindHold('left','left');bindHold('right','right');
+window.addEventListener('keydown',function(e){
+ if(e.key==='ArrowLeft'){keys.left=true;e.preventDefault();}
+ if(e.key==='ArrowRight'){keys.right=true;e.preventDefault();}
+ if(e.key===' '){e.preventDefault();hit();}
+});
+window.addEventListener('keyup',function(e){if(e.key==='ArrowLeft')keys.left=false;if(e.key==='ArrowRight')keys.right=false;});
+resetRally();draw();
+})();
+</script>
+</body></html>
